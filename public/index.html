@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MyBlogger - Share Your Thoughts</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="container">
+            <div class="nav-brand">
+                <h1>✍️ MyBlogger</h1>
+            </div>
+            <div class="nav-menu" id="navMenu">
+                <a href="#" class="nav-link" onclick="showSection('public')">Public Posts</a>
+                <a href="#" class="nav-link auth-only" onclick="showSection('my-posts')" style="display:none;">My
+                    Posts</a>
+                <a href="#" class="nav-link auth-only" onclick="showSection('profile')"
+                    style="display:none;">Profile</a>
+                <a href="#" class="nav-link guest-only" onclick="showSection('login')">Login</a>
+                <a href="#" class="nav-link guest-only" onclick="showSection('signup')">Sign Up</a>
+                <a href="#" class="nav-link auth-only" onclick="logout()" style="display:none;">Logout</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Container -->
+    <div class="main-container">
+        <!-- Login Section -->
+        <section id="login-section" class="section" style="display:none;">
+            <div class="auth-container">
+                <div class="auth-card">
+                    <h2>Welcome Back!</h2>
+                    <p class="subtitle">Login to continue sharing your thoughts</p>
+                    <form id="loginForm" onsubmit="login(event)">
+                        <div class="form-group">
+                            <label for="loginEmail">Email</label>
+                            <input type="email" id="loginEmail" required placeholder="your@email.com">
+                        </div>
+                        <div class="form-group">
+                            <label for="loginPassword">Password</label>
+                            <input type="password" id="loginPassword" required placeholder="••••••••">
+                        </div>
+                        <button type="submit" class="btn btn-primary">Login</button>
+                    </form>
+                    <div class="auth-links">
+                        <p class="auth-switch">Don't have an account? <a href="#" onclick="showSection('signup')">Sign
+                                Up</a></p>
+                        <p class="auth-switch"><a href="#" onclick="showForgotPasswordModal()">Forgot Password?</a></p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Signup Section -->
+        <section id="signup-section" class="section" style="display:none;">
+            <div class="auth-container">
+                <div class="auth-card">
+                    <h2>Join MyBlogger</h2>
+                    <p class="subtitle">Create an account to start blogging</p>
+                    <form id="signupForm" onsubmit="signup(event)">
+                        <div class="form-group">
+                            <label for="signupName">Full Name</label>
+                            <input type="text" id="signupName" required placeholder="John Doe">
+                        </div>
+                        <div class="form-group">
+                            <label for="signupEmail">Email</label>
+                            <input type="email" id="signupEmail" required placeholder="your@email.com">
+                        </div>
+                        <div class="form-group">
+                            <label for="signupPassword">Password</label>
+                            <input type="password" id="signupPassword" required placeholder="••••••••">
+                        </div>
+                        <button type="submit" class="btn btn-primary">Create Account</button>
+                    </form>
+                    <p class="auth-switch">Already have an account? <a href="#" onclick="showSection('login')">Login</a>
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Public Posts Section -->
+        <section id="public-section" class="section">
+            <div class="container">
+                <div class="section-header">
+                    <h2>🌍 Public Posts</h2>
+                    <div class="filter-controls">
+                        <input type="text" id="searchTitle" placeholder="Search by title..."
+                            onkeyup="filterPublicPosts()">
+                        <input type="text" id="searchAuthor" placeholder="Search by author..."
+                            onkeyup="filterPublicPosts()">
+                    </div>
+                </div>
+                <div id="publicPostsContainer" class="posts-grid"></div>
+            </div>
+        </section>
+
+        <!-- My Posts Section -->
+        <section id="my-posts-section" class="section" style="display:none;">
+            <div class="container">
+                <div class="section-header">
+                    <h2>📝 My Posts</h2>
+                    <button class="btn btn-primary" onclick="showCreatePostModal()">+ New Post</button>
+                </div>
+                <div id="myPostsContainer" class="posts-grid"></div>
+            </div>
+        </section>
+
+        <!-- Profile Section -->
+        <section id="profile-section" class="section" style="display:none;">
+            <div class="container">
+                <div class="section-header">
+                    <h2>👤 My Profile</h2>
+                </div>
+                <div class="profile-card">
+                    <div class="profile-info">
+                        <div class="info-row">
+                            <label>Name:</label>
+                            <span id="profileName"></span>
+                        </div>
+                        <div class="info-row">
+                            <label>Email:</label>
+                            <span id="profileEmail"></span>
+                        </div>
+                    </div>
+                    <div class="profile-actions">
+                        <button class="btn btn-primary" onclick="showUpdateProfileModal()">Update Profile</button>
+                        <button class="btn btn-danger" onclick="requestAccountDeletion()">Delete Account</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- Create/Edit Post Modal -->
+    <div id="postModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closePostModal()">&times;</span>
+            <h2 id="modalTitle">Create New Post</h2>
+            <form id="postForm" onsubmit="savePost(event)">
+                <input type="hidden" id="postId">
+                <div class="form-group">
+                    <label for="postTitle">Title</label>
+                    <input type="text" id="postTitle" required placeholder="Enter post title">
+                </div>
+                <div class="form-group">
+                    <label for="postContent">Content</label>
+                    <textarea id="postContent" required placeholder="Write your post content..." rows="8"></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="postAuthor">Author Name</label>
+                    <input type="text" id="postAuthor" required placeholder="Your name">
+                </div>
+                <div class="form-group">
+                    <label for="postCategory">Visibility</label>
+                    <select id="postCategory" required>
+                        <option value="public">Public (Anyone can see and comment)</option>
+                        <option value="private">Private (Only you can see)</option>
+                    </select>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closePostModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Post</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- View Post Modal -->
+    <div id="viewPostModal" class="modal">
+        <div class="modal-content modal-large">
+            <span class="close" onclick="closeViewPostModal()">&times;</span>
+            <div id="viewPostContent"></div>
+        </div>
+    </div>
+
+    <!-- Forgot Password Modal -->
+    <div id="forgotPasswordModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeForgotPasswordModal()">&times;</span>
+            <h2>Forgot Password</h2>
+            <p class="modal-subtitle">Enter your email to receive password recovery instructions</p>
+
+            <div id="forgotPasswordStep1" class="modal-step">
+                <form onsubmit="requestPasswordReset(event)">
+                    <div class="form-group">
+                        <label for="resetEmail">Email Address</label>
+                        <input type="email" id="resetEmail" required placeholder="your@email.com">
+                    </div>
+                    <button type="submit" class="btn btn-primary">Send Recovery Email</button>
+                </form>
+            </div>
+
+            <div id="forgotPasswordStep2" class="modal-step" style="display:none;">
+                <p class="success-message">✓ Verification email sent! Check your inbox for the recovery link.</p>
+                <p style="margin-top: 15px; text-align: center; font-size: 14px; color: #666;">
+                    Already have the verification link? Enter your token below:
+                </p>
+                <form onsubmit="verifyPasswordReset(event)">
+                    <div class="form-group">
+                        <label for="resetToken">Verification Token</label>
+                        <input type="text" id="resetToken" required placeholder="Paste your verification token">
+                    </div>
+                    <div class="form-group">
+                        <label for="newPassword">New Password</label>
+                        <input type="password" id="newPassword" required placeholder="••••••••">
+                    </div>
+                    <div class="form-group">
+                        <label for="confirmPassword">Confirm Password</label>
+                        <input type="password" id="confirmPassword" required placeholder="••••••••">
+                    </div>
+                    <button type="submit" class="btn btn-primary">Reset Password</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Update Profile Modal -->
+    <div id="updateProfileModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeUpdateProfileModal()">&times;</span>
+            <h2>Update Profile</h2>
+
+            <div id="updateStep1" class="modal-step">
+                <form onsubmit="requestProfileUpdate(event)">
+                    <div class="form-group">
+                        <label for="updateName">Name</label>
+                        <input type="text" id="updateName" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="updateEmail">Email</label>
+                        <input type="email" id="updateEmail" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="updatePassword">New Password</label>
+                        <input type="password" id="updatePassword" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Send Verification Email</button>
+                </form>
+            </div>
+
+            <div id="updateStep2" class="modal-step" style="display:none;">
+                <p class="success-message">✓ Verification email sent!</p>
+                <form onsubmit="verifyProfileUpdate(event)">
+                    <div class="form-group">
+                        <label for="updateToken">Verification Token</label>
+                        <input type="text" id="updateToken" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Verify & Update</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast"></div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>
