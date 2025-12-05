@@ -4,7 +4,8 @@
   "main": "app.js",
   "scripts": {
     "start": "node app.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "jasmine",
+    "test:integration": "jasmine tests/integration/**/*.test.js"
   },
   "engines": {
     "node": "v22.17.1"
@@ -27,5 +28,10 @@
     "nodemailer": "^7.0.10",
     "winston": "^3.18.3",
     "winston-mongodb": "^7.0.1"
+  },
+  "devDependencies": {
+    "@types/jasmine": "^5.1.13",
+    "jasmine": "^5.13.0",
+    "supertest": "^7.1.4"
   }
 }

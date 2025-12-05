@@ -5,12 +5,14 @@ const _ = require('lodash');
 const mongoose = require('mongoose');
 const auth = require('../../middleware/auth');
 const admin = require('../../middleware/admin');
+const deletionMail = require('../../middleware/deletionMail');
 const validator = require('../../middleware/validate');
 const { User, validate } = require('../../models/user');
 const { Post } = require('../../models/post');
 const { Comment } = require('../../models/comment');
-const { sendPasswordVerificationEmail, sendAccountDeletionRequestEmail } = require('../../startup/email');
+const { sendPasswordResetEmail } = require('../../startup/email');
 const { Joi } = require('../../startup/validation');
+const { withTransaction } = require('../../startup/transaction');
 
 const router = express.Router();
 
@@ -18,6 +20,31 @@ const router = express.Router();
 function validateLogin(req) {
     const schema = Joi.object({
         email: Joi.string().min(0).max(255).required().email(),
+        password: Joi.string().min(0).max(255).required()
+    });
+    return schema.validate(req);
+}
+
+// Validation function for profile update (name and email only)
+function validateProfileUpdate(req) {
+    const schema = Joi.object({
+        name: Joi.string().min(5).max(50).required(),
+        email: Joi.string().min(0).max(255).required().email()
+    });
+    return schema.validate(req);
+}
+
+// Validation function for password reset request (email only)
+function validatePasswordResetRequest(req) {
+    const schema = Joi.object({
+        email: Joi.string().min(0).max(255).required().email()
+    });
+    return schema.validate(req);
+}
+
+// Validation function for password reset (password only)
+function validatePasswordReset(req) {
+    const schema = Joi.object({
         password: Joi.string().min(0).max(255).required()
     });
     return schema.validate(req);
@@ -40,35 +67,42 @@ router.post('/', validator(validateLogin), async (req, res) => {
     if (!validPassword) { return res.status(400).json('Invalid email or password'); }
 
     const token = user.generateAuthToken();
-
-    res.json({ success: true, message: 'Login successful', token: token });
+    res.json({
+        success: true,
+        message: 'Login successful',
+        token: token
+    });
 });
 
-// To send verification mail (works with or without auth)
-router.post('/:id', validator(validate), async (req, res) => {
-    // Try to get user from params first (for authenticated requests)
-    let user;
-    if (mongoose.Types.ObjectId.isValid(req.params.id)) {
-        user = await User.findById(req.params.id);
+// Update profile (name and email) - authenticated users only
+router.put('/profile', [auth, validator(validateProfileUpdate)], async (req, res) => {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+        return res.status(404).send('This resource not found');
     }
 
-    // If no user found by ID (or ID invalid like 'forgot'), try to find by email
-    if (!user && req.body.email) {
-        user = await User.findOne({ email: req.body.email });
-        if (!user) {
-            // Don't reveal if user exists for security
-            return res.json({
-                success: true,
-                message: 'If an account exists with this email, a verification link has been sent.'
-            });
-        }
-    }
+    // Update name and email
+    user.name = req.body.name;
+    user.email = req.body.email;
+    await user.save();
 
-    if (!user) { return res.status(404).send('User not found'); }
+    res.json({
+        success: true,
+        message: 'Profile updated successfully',
+        user: _.pick(user, ['_id', 'name', 'email'])
+    });
+});
 
-    // If authenticated, check if user is updating their own profile or is admin
-    if (req.user && user._id.toString() !== req.user._id && !req.user.isAdmin) {
-        return res.status(403).send('You can only update your own profile');
+// Request password reset (forgot password) - no authentication required
+router.post('/forgot-password', validator(validatePasswordResetRequest), async (req, res) => {
+    const user = await User.findOne({ email: req.body.email });
+
+    if (!user) {
+        // Don't reveal if user exists for security
+        return res.json({
+            success: true,
+            message: 'If an account exists with this email, a password reset link has been sent.'
+        });
     }
 
     // Generate verification token
@@ -76,19 +110,14 @@ router.post('/:id', validator(validate), async (req, res) => {
     user.verificationTokenExpiry = user.getTokenExpiry();
     await user.save();
 
-    // Send verification email
-    await sendPasswordVerificationEmail(user.email, user.verificationToken);
+    // Send password reset email
+    await sendPasswordResetEmail(user.email, user.verificationToken);
 
-    return res.json({
-        success: true,
-        message: 'Verification email sent. Please check your email to confirm password change.',
-        requiresVerification: true,
-        user: _.pick(user, ['_id', 'name', 'email', 'verficationTokenExpiry', 'verificationToken'])
-    });
+    res.send('If an account exists with this email, a password reset link has been sent.');
 });
 
-// To verify changes
-router.put('/verify/:token', validator(validate), async (req, res) => {
+// Reset password with verification token
+router.put('/reset-password/:token', validator(validatePasswordReset), async (req, res) => {
     const { token } = req.params;
 
     // Find user with valid verification token
@@ -98,78 +127,51 @@ router.put('/verify/:token', validator(validate), async (req, res) => {
     });
 
     if (!user) {
-        return res.status(400).send('Invalid or expired verification token');
+        return res.status(400).send('Bad request | Invalid or expired verification token');
     }
 
-    // Hash and update password
+    // Hash and update password only
     const salt = await bcrypt.genSalt(10);
     user.password = await bcrypt.hash(req.body.password, salt);
     user.verificationToken = undefined;
     user.verificationTokenExpiry = undefined;
     user.isEmailVerified = true;
-    user.name = req.body.name;
-    user.email = req.body.email;
 
     await user.save();
 
     res.json({
         success: true,
-        message: 'update successful',
+        message: 'Password reset successful',
         user: _.pick(user, ['_id', 'email'])
     });
 });
 
-router.delete('/:id', auth, async (req, res) => {
-    const session = await mongoose.startSession();
-    session.startTransaction();
+router.delete('/:id', [auth, deletionMail, admin], async (req, res) => {
+    // Admin user deletion - delete user and all related data
+    // Validation: Find the user BEFORE starting transaction
+    const user = await User.findById(req.params.id);
 
-    try {
-        const user = await User.findById(req.params.id).session(session);
-        if (!user) {
-            await session.abortTransaction();
-            return res.status(404).send('User not found');
-        }
+    // Now perform the actual deletion in a transaction
+    await withTransaction(async (session) => {
+        // Find all comments by this user
+        const userComments = await Comment.find({ user: user._id }).session(session);
+        const commentIds = userComments.map(c => c._id);
 
-        // If admin, delete user and all related data
-        if (req.user.isAdmin) {
-            // Find all comments by this user
-            const userComments = await Comment.find({ user: user._id }).session(session);
-            const commentIds = userComments.map(c => c._id);
+        // Remove comment references from all posts
+        await Post.updateMany(
+            { comments: { $in: commentIds } },
+            { $pull: { comments: { $in: commentIds } } },
+            { session }
+        );
+        // Delete all comments by this user
+        await Comment.deleteMany({ user: user._id }).session(session);
+        // Delete all posts by this user
+        await Post.deleteMany({ user: user._id }).session(session);
+        // Delete the user
+        await User.findByIdAndDelete(req.params.id).session(session);
+    });
 
-            // Remove comment references from all posts
-            await Post.updateMany(
-                { comments: { $in: commentIds } },
-                { $pull: { comments: { $in: commentIds } } },
-                { session }
-            );
-
-            // Delete all comments by this user
-            await Comment.deleteMany({ user: user._id }).session(session);
-
-            // Delete all posts by this user
-            await Post.deleteMany({ user: user._id }).session(session);
-
-            // Delete the user
-            await User.findByIdAndDelete(req.params.id).session(session);
-
-            await session.commitTransaction();
-            return res.send(_.pick(user, ['_id', 'email']));
-        }
-
-        // If regular user, send email to admin (no transaction needed)
-        await session.abortTransaction();
-        await sendAccountDeletionRequestEmail(user.name, user.email, user._id.toString());
-        return res.json({
-            success: true,
-            message: 'Account deletion request sent to administrator.'
-        });
-    } catch (error) {
-        await session.abortTransaction();
-        winston.error('Error processing account deletion:', error.message);
-        res.status(500).send('Failed to process account deletion');
-    } finally {
-        session.endSession();
-    }
+    res.send(_.pick(user, ['_id', 'email']));
 });
 
 module.exports = router;

@@ -1,5 +1,5 @@
 
 module.exports = function (req, res, next) {
-    if (!(req.user.isAdmin)) { return res.status(403).send('Forbidden | Access denied'); }
+    if (!(req.user.isAdmin)) { return res.status(403).send('Access denied  | Necessary procedure has been taken'); }
     next();
 }

@@ -16,7 +16,6 @@ const Comment =
 function validateComment(comment) {
     const schema = Joi.object({
         content: Joi.string().min(1).max(150).required(),
-        user: joiObjectId().required(),
         post: joiObjectId().required()
     });
     return schema.validate(comment);
