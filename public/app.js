@@ -468,7 +468,6 @@ async function addComment(postId) {
             },
             body: JSON.stringify({
                 content,
-                user: currentUser._id,
                 post: postId
             })
         });
