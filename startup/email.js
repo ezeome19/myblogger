@@ -1,41 +1,37 @@
-const { Resend } = require('resend');
+const nodemailer = require('nodemailer');
 const winston = require('winston');
 const config = require('config');
 
-// Configure Resend
-let resend;
-let isEmailConfigured = false;
+// Create a Gmail transporter using admin credentials from config
+function createTransporter() {
+    const adminEmail = config.get('adminEmail');
+    const adminEmailPass = config.get('adminEmailPass');
 
-try {
-    const resendApiKey = config.get('resendApiKey');
-
-    if (!resendApiKey) {
-        winston.warn('Resend API key not configured. Email functionality will be disabled.');
-        isEmailConfigured = false;
-    } else {
-        resend = new Resend(resendApiKey);
-        isEmailConfigured = true;
-        winston.info('Resend email service configured successfully');
+    if (!adminEmail || !adminEmailPass) {
+        throw new Error('Gmail credentials not configured. Please set adminEmail and adminEmailPass in config.');
     }
-} catch (error) {
-    winston.error('Failed to configure Resend:', error.message);
-    isEmailConfigured = false;
+
+    return nodemailer.createTransport({
+        service: 'gmail',
+        auth: {
+            user: adminEmail,
+            pass: adminEmailPass
+        }
+    });
 }
 
-// Send password reset email
+// Send password reset email to the requesting user
 async function sendPasswordResetEmail(userEmail, verificationToken) {
     try {
-        if (!isEmailConfigured) {
-            throw new Error('Email service is not configured. Please set resendApiKey in config.');
-        }
-
-        const resetLink = `${config.get('appUrl')}/api/users/reset-password/${verificationToken}`;
-        const emailFrom = config.get('emailFrom');
+        const adminEmail = config.get('adminEmail');
         const senderName = config.get('senderName') || 'MyBlogger';
+        const resetLink = `${config.get('appUrl')}/?reset=${verificationToken}`;
 
-        const { data, error } = await resend.emails.send({
-            from: `${senderName} <${emailFrom}>`,
-            to: [userEmail],
+        const transporter = createTransporter();
+
+        await transporter.sendMail({
+            from: `${senderName} <${adminEmail}>`,
+            to: userEmail,
             subject: 'Password Reset Request - MyBlogger',
             html: `
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
@@ -43,8 +39,8 @@ async function sendPasswordResetEmail(userEmail, verificationToken) {
                     <p>You requested to reset your password for your MyBlogger account.</p>
                     <p>Click the button below to reset your password:</p>
                     <div style="margin: 30px 0;">
-                        <a href="${resetLink}" 
-                           style="background-color: #4CAF50; color: white; padding: 12px 24px; 
+                        <a href="${resetLink}"
+                           style="background-color: #4CAF50; color: white; padding: 12px 24px;
                                   text-decoration: none; border-radius: 4px; display: inline-block;">
                             Reset Password
                         </a>
@@ -62,11 +58,7 @@ async function sendPasswordResetEmail(userEmail, verificationToken) {
             text: `Password Reset Request\n\nYou requested to reset your password.\n\nClick this link to reset your password: ${resetLink}\n\nThis link expires in 1 hour.\n\nIf you didn't request this, please ignore this email.`
         });
 
-        if (error) {
-            throw error;
-        }
-
-        winston.info('Password reset email sent successfully via Resend to:', userEmail);
+        winston.info('Password reset email sent successfully via Gmail to:', userEmail);
         return true;
     } catch (error) {
         winston.error('Error sending password reset email:', {
@@ -77,20 +69,17 @@ async function sendPasswordResetEmail(userEmail, verificationToken) {
     }
 }
 
-// Send account deletion request email to admin
+// Send account deletion notification email to admin via Gmail
 async function sendAccountDeletionRequestEmail(userName, userEmail, userId) {
     try {
-        if (!isEmailConfigured) {
-            throw new Error('Email service is not configured. Please set resendApiKey in config.');
-        }
-
-        const emailFrom = config.get('emailFrom');
+        const adminEmail = config.get('adminEmail');
         const senderName = config.get('senderName') || 'MyBlogger';
-        const adminEmail = config.get('adminEmail') || userEmail;
 
-        const { data, error } = await resend.emails.send({
-            from: `${senderName} <${emailFrom}>`,
-            to: [adminEmail],
+        const transporter = createTransporter();
+
+        await transporter.sendMail({
+            from: `${senderName} <${adminEmail}>`,
+            to: adminEmail,
             subject: 'Account Deletion Request - MyBlogger',
             html: `
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
@@ -100,18 +89,14 @@ async function sendAccountDeletionRequestEmail(userName, userEmail, userId) {
                         <p style="margin: 5px 0;"><strong>User Email:</strong> ${userEmail}</p>
                         <p style="margin: 5px 0;"><strong>User ID:</strong> ${userId}</p>
                     </div>
-                    <p>This user has requested account deletion.</p>
-                    <p style="color: #666;">User account will be deleted by admin within 30 days.</p>
+                    <p>This user has requested account deletion. Their account and all associated data have been permanently removed.</p>
+                    <p style="color: #666; font-size: 12px;">This is an automated notification from ${senderName}.</p>
                 </div>
             `,
-            text: `Account Deletion Request\n\nUser Name: ${userName}\nUser Email: ${userEmail}\nUser ID: ${userId}\n\nThis user has requested account deletion.\nUser account will be deleted by admin within 30 days.`
+            text: `Account Deletion Request\n\nUser Name: ${userName}\nUser Email: ${userEmail}\nUser ID: ${userId}\n\nThis user has requested account deletion. Their account and all associated data have been permanently removed.`
         });
 
-        if (error) {
-            throw error;
-        }
-
-        winston.info('Account deletion email sent successfully via Resend to:', adminEmail);
+        winston.info('Account deletion email sent successfully via Gmail to:', adminEmail);
         return true;
     } catch (error) {
         winston.warn('Error sending account deletion email:', {

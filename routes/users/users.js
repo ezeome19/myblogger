@@ -3,16 +3,19 @@ const winston = require('winston');
 const bcrypt = require('bcrypt');
 const _ = require('lodash');
 const mongoose = require('mongoose');
+const config = require('config');
 const auth = require('../../middleware/auth');
 const admin = require('../../middleware/admin');
 const deletionMail = require('../../middleware/deletionMail');
 const validator = require('../../middleware/validate');
 const { User, validate } = require('../../models/user');
+const Session = require('../../models/session');
 const { Post } = require('../../models/post');
 const { Comment } = require('../../models/comment');
 const { sendPasswordResetEmail } = require('../../startup/email');
 const { Joi } = require('../../startup/validation');
 const { withTransaction } = require('../../startup/transaction');
+const { loginLimiter } = require('../../middleware/rateLimiter');
 
 const router = express.Router();
 
@@ -56,8 +59,8 @@ router.get('/me', auth, async (req, res) => {
     res.send(user);
 });
 
-// To sign in a user
-router.post('/', validator(validateLogin), async (req, res) => {
+// To sign in a user (Option A: single active session — any prior session is revoked)
+router.post('/', loginLimiter, validator(validateLogin), async (req, res) => {
     // validate email, if user email is not available return 400 bad request
     let user = await User.findOne({ email: req.body.email });
     if (!user) { return res.status(400).send('Invalid email or password'); }
@@ -67,11 +70,33 @@ router.post('/', validator(validateLogin), async (req, res) => {
     if (!validPassword) { return res.status(400).json('Invalid email or password'); }
 
     const token = user.generateAuthToken();
+
+    // Enforce single active session: delete ALL previous sessions for this user
+    await Session.deleteMany({ userId: user._id });
+
+    // Create a new server-side session record (token stored as a SHA-256 hash)
+    const jwtExpMs = 24 * 60 * 60 * 1000; // default 24 h — align with JWT expiry if set
+    await Session.create({
+        userId: user._id,
+        tokenHash: Session.hashToken(token),
+        expiresAt: new Date(Date.now() + jwtExpMs),
+        userAgent: req.headers['user-agent'] || '',
+        ip: req.ip
+    });
+
     res.json({
         success: true,
         message: 'Login successful',
         token: token
     });
+});
+
+// Logout — invalidates the current server-side session immediately
+router.delete('/session', auth, async (req, res) => {
+    const token = req.header('x-auth-token');
+    const tokenHash = Session.hashToken(token);
+    await Session.findOneAndDelete({ userId: req.user._id, tokenHash });
+    res.json({ success: true, message: 'Logged out successfully.' });
 });
 
 // Update profile (name and email) - authenticated users only
@@ -113,7 +138,7 @@ router.post('/forgot-password', validator(validatePasswordResetRequest), async (
     // Send password reset email
     await sendPasswordResetEmail(user.email, user.verificationToken);
 
-    res.send('If an account exists with this email, a password reset link has been sent.');
+    res.json({ success: true, message: 'If an account exists with this email, a password reset link has been sent.' });
 });
 
 // Reset password with verification token
@@ -146,10 +171,21 @@ router.put('/reset-password/:token', validator(validatePasswordReset), async (re
     });
 });
 
-router.delete('/:id', [auth, deletionMail, admin], async (req, res) => {
-    // Admin user deletion - delete user and all related data
-    // Validation: Find the user BEFORE starting transaction
+// Request account deletion - authenticated users only (sends notification email to admin)
+router.post('/:id/request-deletion', [auth, deletionMail], async (req, res) => {
+    res.json({
+        success: true,
+        message: 'Account deletion request sent to administrator. Your account will be reviewed and removed shortly.'
+    });
+});
+
+// Admin-only: physically delete a user account and all associated data
+router.delete('/:id', [auth, admin], async (req, res) => {
     const user = await User.findById(req.params.id);
+
+    if (!user) {
+        return res.status(404).send('This resource not found');
+    }
 
     // Now perform the actual deletion in a transaction
     await withTransaction(async (session) => {
@@ -171,7 +207,11 @@ router.delete('/:id', [auth, deletionMail, admin], async (req, res) => {
         await User.findByIdAndDelete(req.params.id).session(session);
     });
 
-    res.send(_.pick(user, ['_id', 'email']));
+    res.json({
+        success: true,
+        message: 'Account and all associated data have been permanently deleted.',
+        user: _.pick(user, ['_id', 'email'])
+    });
 });
 
 module.exports = router;

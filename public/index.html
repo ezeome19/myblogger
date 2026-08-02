@@ -224,35 +224,24 @@
         <div class="modal-content">
             <span class="close" onclick="closeUpdateProfileModal()">&times;</span>
             <h2>Update Profile</h2>
+            <p class="modal-subtitle">Update your name and email address</p>
 
-            <div id="updateStep1" class="modal-step">
-                <form onsubmit="requestProfileUpdate(event)">
-                    <div class="form-group">
-                        <label for="updateName">Name</label>
-                        <input type="text" id="updateName" required>
-                    </div>
-                    <div class="form-group">
-                        <label for="updateEmail">Email</label>
-                        <input type="email" id="updateEmail" required>
-                    </div>
-                    <div class="form-group">
-                        <label for="updatePassword">New Password</label>
-                        <input type="password" id="updatePassword" required>
-                    </div>
-                    <button type="submit" class="btn btn-primary">Send Verification Email</button>
-                </form>
-            </div>
+            <form onsubmit="updateProfile(event)">
+                <div class="form-group">
+                    <label for="updateName">Name</label>
+                    <input type="text" id="updateName" required minlength="5" maxlength="50">
+                </div>
+                <div class="form-group">
+                    <label for="updateEmail">Email</label>
+                    <input type="email" id="updateEmail" required>
+                </div>
+                <button type="submit" class="btn btn-primary">Save Changes</button>
+            </form>
 
-            <div id="updateStep2" class="modal-step" style="display:none;">
-                <p class="success-message">✓ Verification email sent!</p>
-                <form onsubmit="verifyProfileUpdate(event)">
-                    <div class="form-group">
-                        <label for="updateToken">Verification Token</label>
-                        <input type="text" id="updateToken" required>
-                    </div>
-                    <button type="submit" class="btn btn-primary">Verify & Update</button>
-                </form>
-            </div>
+            <p style="margin-top: 1rem; font-size: 13px; color: var(--gray-500); text-align: center;">
+                Want to change your password?
+                <a href="#" onclick="closeUpdateProfileModal(); showForgotPasswordModal();" style="color: var(--primary);">Use the Forgot Password flow</a>
+            </p>
         </div>
     </div>
 

@@ -10,22 +10,21 @@ module.exports = async function (req, res, next) {
     }
 
     // Verify user can only request deletion of their own account
-    if (user._id.toString() !== req.user._id) {
+    if (user._id.toString() !== req.user._id.toString()) {
         return res.status(403).send('Forbidden');
     }
 
-    // Try to send email, but don't fail if email is not configured
+    // Attach user to request so the route handler can use it without re-querying
+    req.targetUser = user;
+
+    // Send notification email to admin — do not block if email fails
     try {
         await sendAccountDeletionRequestEmail(user.name, user.email, user._id.toString());
-        return res.json({
-            success: true,
-            message: 'Account deletion request sent to administrator.'
-        });
+        winston.info(`Account deletion email sent for user: ${user.email}`);
     } catch (emailError) {
-        winston.warn('Failed to send deletion email (email may not be configured):', emailError.message);
-        return res.json({
-            success: true,
-            message: 'Account deletion request recorded. Please contact administrator directly.'
-        });
+        winston.warn('Failed to send deletion notification email:', emailError.message);
     }
+
+    // Proceed to the route handler to send the final response
+    next();
 };

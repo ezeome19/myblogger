@@ -3,18 +3,64 @@ const API_BASE = 'http://localhost:8080/api';
 
 // State Management
 let currentUser = null;
-let authToken = localStorage.getItem('authToken');
+let authToken = sessionStorage.getItem('authToken');
 let currentSection = 'public';
+let _heartbeatInterval = null; // tracks the session-check timer
+
+// --- Session Heartbeat ---
+// Polls the server every 30 s while the user is logged in.
+// If the server returns 401 it means another tab logged in and killed
+// this session, so we force-logout immediately.
+function startHeartbeat() {
+    stopHeartbeat(); // ensure only one interval runs at a time
+    _heartbeatInterval = setInterval(async () => {
+        if (!authToken) { stopHeartbeat(); return; }
+        try {
+            const res = await fetch(`${API_BASE}/users/me`, {
+                headers: { 'x-auth-token': authToken }
+            });
+            if (res.status === 401) {
+                stopHeartbeat();
+                authToken = null;
+                currentUser = null;
+                sessionStorage.removeItem('authToken');
+                updateUIForGuestUser();
+                showSection('public');
+                showToast('Your session was replaced by a new login. Please log in again.', 'error');
+            }
+        } catch (_) { /* ignore transient network errors */ }
+    }, 30000); // every 30 seconds
+}
+
+function stopHeartbeat() {
+    if (_heartbeatInterval) {
+        clearInterval(_heartbeatInterval);
+        _heartbeatInterval = null;
+    }
+}
 
 // Initialize App
 document.addEventListener('DOMContentLoaded', () => {
-    if (authToken) {
+    // Check if arriving from a password-reset email link: ?reset=TOKEN
+    const urlParams = new URLSearchParams(window.location.search);
+    const resetToken = urlParams.get('reset');
+    if (resetToken) {
+        // Remove the query param from the URL without reloading
+        window.history.replaceState({}, document.title, window.location.pathname);
+        // Open the modal at Step 2 with the token pre-filled
+        showForgotPasswordModal();
+        document.getElementById('forgotPasswordStep1').style.display = 'none';
+        document.getElementById('forgotPasswordStep2').style.display = 'block';
+        document.getElementById('resetToken').value = resetToken;
+    } else if (authToken) {
         validateToken();
     } else {
         showSection('public');
     }
     loadPublicPosts();
 });
+
+// No cross-tab session sync needed — each tab uses sessionStorage (tab-isolated).
 
 // Authentication Functions
 async function signup(event) {
@@ -58,8 +104,9 @@ async function login(event) {
         if (response.ok) {
             const data = await response.json();
             authToken = data.token;
-            localStorage.setItem('authToken', authToken);
+            sessionStorage.setItem('authToken', authToken);
             await loadCurrentUser();
+            startHeartbeat(); // begin monitoring this session
             showToast('Login successful!', 'success');
             showSection('my-posts');
             document.getElementById('loginForm').reset();
@@ -81,14 +128,24 @@ async function validateToken() {
         if (response.ok) {
             currentUser = await response.json();
             updateUIForAuthenticatedUser();
+            startHeartbeat(); // token is still valid — start heartbeat
             if (currentSection === 'login' || currentSection === 'signup') {
                 showSection('my-posts');
             }
+        } else if (response.status === 401) {
+            // Session was invalidated server-side (another login replaced it)
+            stopHeartbeat();
+            authToken = null;
+            currentUser = null;
+            sessionStorage.removeItem('authToken');
+            updateUIForGuestUser();
+            showSection('public');
+            showToast('Your session has expired or was replaced. Please log in again.', 'error');
         } else {
-            logout();
+            logout('Session invalid. Please log in again.');
         }
     } catch (error) {
-        logout();
+        logout('Network error. Please log in again.');
     }
 }
 
@@ -107,13 +164,25 @@ async function loadCurrentUser() {
     }
 }
 
-function logout() {
+async function logout(reason) {
+    stopHeartbeat(); // stop polling before any async work
+    // Notify server to invalidate session (best-effort)
+    if (authToken) {
+        try {
+            await fetch(`${API_BASE}/users/session`, {
+                method: 'DELETE',
+                headers: { 'x-auth-token': authToken }
+            });
+        } catch (_) { /* ignore network errors on logout */ }
+    }
+
     authToken = null;
     currentUser = null;
-    localStorage.removeItem('authToken');
+    sessionStorage.removeItem('authToken');
     updateUIForGuestUser();
     showSection('public');
-    showToast('Logged out successfully', 'success');
+    const msg = reason || 'Logged out successfully';
+    showToast(msg, reason ? 'error' : 'success');
 }
 
 function updateUIForAuthenticatedUser() {
@@ -511,6 +580,20 @@ function showForgotPasswordModal() {
     document.getElementById('forgotPasswordModal').style.display = 'block';
     document.getElementById('forgotPasswordStep1').style.display = 'block';
     document.getElementById('forgotPasswordStep2').style.display = 'none';
+
+    // If the user is logged in, pre-fill and lock the email field to their account
+    const emailInput = document.getElementById('resetEmail');
+    if (currentUser && currentUser.email) {
+        emailInput.value = currentUser.email;
+        emailInput.readOnly = true;
+        emailInput.style.opacity = '0.7';
+        emailInput.style.cursor = 'not-allowed';
+    } else {
+        emailInput.value = '';
+        emailInput.readOnly = false;
+        emailInput.style.opacity = '';
+        emailInput.style.cursor = '';
+    }
 }
 
 function closeForgotPasswordModal() {
@@ -532,8 +615,6 @@ async function loadUserProfile() {
 function showUpdateProfileModal() {
     document.getElementById('updateName').value = currentUser.name;
     document.getElementById('updateEmail').value = currentUser.email;
-    document.getElementById('updateStep1').style.display = 'block';
-    document.getElementById('updateStep2').style.display = 'none';
     document.getElementById('updateProfileModal').style.display = 'block';
 }
 
@@ -541,57 +622,29 @@ function closeUpdateProfileModal() {
     document.getElementById('updateProfileModal').style.display = 'none';
 }
 
-async function requestProfileUpdate(event) {
+// Update name and email via PUT /api/users/profile
+async function updateProfile(event) {
     event.preventDefault();
-    const name = document.getElementById('updateName').value;
-    const email = document.getElementById('updateEmail').value;
-    const password = document.getElementById('updatePassword').value;
+    const name = document.getElementById('updateName').value.trim();
+    const email = document.getElementById('updateEmail').value.trim();
 
     try {
-        const response = await fetch(`${API_BASE}/users/${currentUser._id}`, {
-            method: 'POST',
+        const response = await fetch(`${API_BASE}/users/profile`, {
+            method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
                 'x-auth-token': authToken
             },
-            body: JSON.stringify({ name, email, password })
+            body: JSON.stringify({ name, email })
         });
 
         if (response.ok) {
             const data = await response.json();
-            showToast('Verification email sent! Check console for token.', 'success');
-            if (data.user.verificationToken) {
-                console.log('Verification token:', data.user.verificationToken);
-            }
-            document.getElementById('updateStep1').style.display = 'none';
-            document.getElementById('updateStep2').style.display = 'block';
-        } else {
-            const error = await response.text();
-            showToast(error || 'Failed to send verification email', 'error');
-        }
-    } catch (error) {
-        showToast('Network error', 'error');
-    }
-}
-
-async function verifyProfileUpdate(event) {
-    event.preventDefault();
-    const token = document.getElementById('updateToken').value.trim();
-    const name = document.getElementById('updateName').value;
-    const email = document.getElementById('updateEmail').value;
-    const password = document.getElementById('updatePassword').value;
-
-    try {
-        const response = await fetch(`${API_BASE}/users/verify/${token}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, email, password })
-        });
-
-        if (response.ok) {
-            showToast('Profile updated! Please login with new credentials.', 'success');
+            // Refresh in-memory user so the profile page reflects changes immediately
+            currentUser = { ...currentUser, name: data.user.name, email: data.user.email };
+            showToast('Profile updated successfully!', 'success');
             closeUpdateProfileModal();
-            logout();
+            loadUserProfile();
         } else {
             const error = await response.text();
             showToast(error || 'Failed to update profile', 'error');
@@ -607,8 +660,8 @@ async function requestAccountDeletion() {
     }
 
     try {
-        const response = await fetch(`${API_BASE}/users/${currentUser._id}`, {
-            method: 'DELETE',
+        const response = await fetch(`${API_BASE}/users/${currentUser._id}/request-deletion`, {
+            method: 'POST',
             headers: { 'x-auth-token': authToken }
         });
 
@@ -629,25 +682,16 @@ async function requestPasswordReset(event) {
     const email = document.getElementById('resetEmail').value;
 
     try {
-        // Use placeholder ID 'forgot' for unauthenticated requests
-        const response = await fetch(`${API_BASE}/users/forgot`, {
+        const response = await fetch(`${API_BASE}/users/forgot-password`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email })
         });
 
         if (response.ok) {
-            const data = await response.json();
-            showToast(data.message, 'success');
-
-            // For testing/development, show the token in console
-            if (data.user && data.user.verificationToken) {
-                console.log('Password reset token:', data.user.verificationToken);
-                showToast('Check console for reset token (development mode)', 'info');
-            }
-
-            document.getElementById('forgotPasswordStep1').style.display = 'none';
-            document.getElementById('forgotPasswordStep2').style.display = 'block';
+            // Close the modal — step 2 only opens when the user clicks the link in their email
+            closeForgotPasswordModal();
+            showToast('Recovery email sent! Check your inbox and click the link to reset your password.', 'success');
         } else {
             const error = await response.text();
             showToast(error || 'Error processing request', 'error');
@@ -676,17 +720,10 @@ async function verifyPasswordReset(event) {
     }
 
     try {
-        // Get email from the first step
-        const email = document.getElementById('resetEmail').value;
-
-        const response = await fetch(`${API_BASE}/users/verify/${token}`, {
+        const response = await fetch(`${API_BASE}/users/reset-password/${token}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                email: email,
-                password: newPassword,
-                name: 'User' // We'll use a default name since we don't have it
-            })
+            body: JSON.stringify({ password: newPassword })
         });
 
         if (response.ok) {
