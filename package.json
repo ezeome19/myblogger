@@ -26,14 +26,14 @@
     "jsonwebtoken": "^9.0.2",
     "lodash": "^4.17.21",
     "mongoose": "^9.0.0",
-    "nodemailer": "^9.0.3",
+    "nodemailer": "^10.6.7",
     "resend": "^6.6.0",
     "winston": "^3.18.3",
-    "winston-mongodb": "^7.0.1"
+    "winston-mongodb": "^5.0.0"
   },
   "devDependencies": {
     "@types/jasmine": "^5.1.13",
-    "jasmine": "^5.13.0",
+    "jasmine": "^7.1.0",
     "supertest": "^7.1.4"
   }
 }
