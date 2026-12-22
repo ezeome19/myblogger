@@ -3,7 +3,6 @@ const winston = require('winston');
 const bcrypt = require('bcrypt');
 const _ = require('lodash');
 const mongoose = require('mongoose');
-const config = require('config');
 const auth = require('../../middleware/auth');
 const admin = require('../../middleware/admin');
 const deletionMail = require('../../middleware/deletionMail');

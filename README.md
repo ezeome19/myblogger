@@ -22,4 +22,20 @@ DELETE /categories/{id}: Delete a category.
 
 Search and Sorting Endpoints
 GET /posts/search: Search for posts based on parameters like title, category
-GET /posts/sorted: Retrieve posts sorted by criteria like date or popularity. 
+GET /posts/sorted: Retrieve posts sorted by criteria like date or popularity.
+
+## Deploying on Render
+
+Create a Node.js Web Service for this repository in the Render dashboard. Set the
+build command to `npm ci` and the start command to `npm start`. Configure these
+environment variables in the service settings:
+
+- Required: `MONGO_URI` (a MongoDB connection string reachable from Render) and
+  `JWT_PRIVATE_KEY` (a long, random secret used to sign authentication tokens).
+- For email features: `ADMIN_EMAIL` and `ADMIN_EMAIL_PASS`. Optionally set
+  `SENDER_NAME`.
+- For password-reset links, set `APP_URL` to the public site URL. If omitted,
+  the app uses Render's `RENDER_EXTERNAL_URL`.
+
+Render supplies `PORT` automatically. No Render Blueprint or config files are
+required; the app reads its settings directly from environment variables.

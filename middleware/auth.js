@@ -1,5 +1,4 @@
 const jwt = require('jsonwebtoken');
-const config = require('config');
 const Session = require('../models/session');
 
 module.exports = async function (req, res, next) {
@@ -10,7 +9,7 @@ module.exports = async function (req, res, next) {
     let decoded;
     try {
         // Verify the JWT signature and expiry
-        decoded = jwt.verify(token, config.get('jwtPrivateKey'));
+        decoded = jwt.verify(token, process.env.JWT_PRIVATE_KEY);
     } catch (ex) {
         return res.status(400).send('Invalid token');
     }

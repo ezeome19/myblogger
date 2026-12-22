@@ -1,8 +1,7 @@
 const express = require('express');
 const winston = require('winston');
-const config = require('config');
 const app = express();
-const mongoUri = process.env.MONGO_URI || config.get('db');
+const mongoUri = process.env.MONGO_URI || 'mongodb://localhost/myblogger';
 require('./startup/logging')(mongoUri);
 require('./startup/db')(mongoUri);
 require('./startup/routes')(app);

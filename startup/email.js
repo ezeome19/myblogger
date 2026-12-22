@@ -1,14 +1,13 @@
 const nodemailer = require('nodemailer');
 const winston = require('winston');
-const config = require('config');
 
-// Create a Gmail transporter using admin credentials from config
+// Create a Gmail transporter using admin credentials from environment variables
 function createTransporter() {
-    const adminEmail = config.get('adminEmail');
-    const adminEmailPass = config.get('adminEmailPass');
+    const adminEmail = process.env.ADMIN_EMAIL;
+    const adminEmailPass = process.env.ADMIN_EMAIL_PASS;
 
     if (!adminEmail || !adminEmailPass) {
-        throw new Error('Gmail credentials not configured. Please set adminEmail and adminEmailPass in config.');
+        throw new Error('Gmail credentials not configured. Set ADMIN_EMAIL and ADMIN_EMAIL_PASS environment variables.');
     }
 
     return nodemailer.createTransport({
@@ -23,9 +22,10 @@ function createTransporter() {
 // Send password reset email to the requesting user
 async function sendPasswordResetEmail(userEmail, verificationToken) {
     try {
-        const adminEmail = config.get('adminEmail');
-        const senderName = config.get('senderName') || 'MyBlogger';
-        const resetLink = `${config.get('appUrl')}/?reset=${verificationToken}`;
+        const adminEmail = process.env.ADMIN_EMAIL;
+        const senderName = process.env.SENDER_NAME || 'MyBlogger';
+        const appUrl = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:8080';
+        const resetLink = `${appUrl}/?reset=${verificationToken}`;
 
         const transporter = createTransporter();
 
@@ -72,8 +72,8 @@ async function sendPasswordResetEmail(userEmail, verificationToken) {
 // Send account deletion notification email to admin via Gmail
 async function sendAccountDeletionRequestEmail(userName, userEmail, userId) {
     try {
-        const adminEmail = config.get('adminEmail');
-        const senderName = config.get('senderName') || 'MyBlogger';
+        const adminEmail = process.env.ADMIN_EMAIL;
+        const senderName = process.env.SENDER_NAME || 'MyBlogger';
 
         const transporter = createTransporter();
 
