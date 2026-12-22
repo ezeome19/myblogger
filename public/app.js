@@ -1,5 +1,5 @@
-// Use the same origin as the page; Express mounts these routes without an /api prefix.
-const API_BASE = window.location.origin;
+// Use the same origin as the page and the API prefix mounted by Express.
+const API_BASE = `${window.location.origin}/api`;
 
 // State Management
 let currentUser = null;
