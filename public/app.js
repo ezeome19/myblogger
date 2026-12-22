@@ -1,5 +1,5 @@
-// API Base URL
-const API_BASE = 'http://localhost:8080/api';
+// Use the same origin as the page; Express mounts these routes without an /api prefix.
+const API_BASE = window.location.origin;
 
 // State Management
 let currentUser = null;
