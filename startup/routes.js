@@ -13,10 +13,10 @@ module.exports = function (app) {
     // Serve static files from public directory
     app.use(express.static(path.join(__dirname, '../public')));
     // API routes
-    app.use('/signup', signupLimiter, signUp);
-    app.use('/users', users);
-    app.use('/posts', posts);
-    app.use('/public', public);
-    app.use('/comments', comments);
+    app.use('/api/signup', signupLimiter, signUp);
+    app.use('/api/users', users);
+    app.use('/api/posts', posts);
+    app.use('/api/public', public);
+    app.use('/api/comments', comments);
     app.use(error);
 }
