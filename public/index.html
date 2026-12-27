@@ -4,28 +4,31 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MyBlogger - Share Your Thoughts</title>
+    <title>MyBlogger</title>
     <link rel="stylesheet" href="styles.css">
 </head>
 
 <body>
-    <!-- Navigation -->
-    <nav class="navbar">
-        <div class="container">
-            <div class="nav-brand">
-                <h1>✍️ MyBlogger</h1>
-            </div>
-            <div class="nav-menu" id="navMenu">
-                <a href="#" class="nav-link" onclick="showSection('public')">Public Posts</a>
-                <a href="#" class="nav-link auth-only" onclick="showSection('my-posts')" style="display:none;">My
-                    Posts</a>
-                <a href="#" class="nav-link auth-only" onclick="showSection('profile')"
-                    style="display:none;">Profile</a>
-                <a href="#" class="nav-link guest-only" onclick="showSection('login')">Login</a>
-                <a href="#" class="nav-link guest-only" onclick="showSection('signup')">Sign Up</a>
-                <a href="#" class="nav-link auth-only" onclick="logout()" style="display:none;">Logout</a>
-            </div>
+    <header class="topbar">
+        <button class="brand" type="button" onclick="showSection('public')" aria-label="Go to public posts">MYBLOGGER</button>
+        <div class="topbar-actions">
+            <button class="top-action guest-only" type="button" onclick="showSection('signup')">Join</button>
+            <button class="top-action guest-only" type="button" onclick="showSection('login')">Log in</button>
+            <button class="top-action auth-only" type="button" onclick="showSection('my-posts')" style="display:none;">My posts</button>
+            <button class="top-action auth-only" type="button" onclick="showSection('profile')" style="display:none;">Profile</button>
+            <button class="top-action auth-only" type="button" onclick="logout()" style="display:none;">Log out</button>
+            <button class="menu-button" type="button" aria-label="Open menu" onclick="toggleMenu()">
+                <span></span><span></span><span></span>
+            </button>
         </div>
+    </header>
+    <nav class="mobile-menu" id="navMenu" aria-label="Main navigation">
+        <button type="button" onclick="showSection('public'); toggleMenu()">Discover</button>
+        <button type="button" class="auth-only" onclick="showSection('my-posts'); toggleMenu()" style="display:none;">My posts</button>
+        <button type="button" class="auth-only" onclick="showSection('profile'); toggleMenu()" style="display:none;">Profile</button>
+        <button type="button" class="guest-only" onclick="showSection('login'); toggleMenu()">Log in</button>
+        <button type="button" class="guest-only" onclick="showSection('signup'); toggleMenu()">Join</button>
+        <button type="button" class="auth-only" onclick="logout(); toggleMenu()" style="display:none;">Log out</button>
     </nav>
 
     <!-- Main Container -->
@@ -85,17 +88,35 @@
 
         <!-- Public Posts Section -->
         <section id="public-section" class="section">
-            <div class="container">
-                <div class="section-header">
-                    <h2>🌍 Public Posts</h2>
-                    <div class="filter-controls">
-                        <input type="text" id="searchTitle" placeholder="Search by title..."
-                            onkeyup="filterPublicPosts()">
-                        <input type="text" id="searchAuthor" placeholder="Search by author..."
-                            onkeyup="filterPublicPosts()">
+            <div class="discover-shell">
+                <div class="hero">
+                    <div class="floating-card floating-card-a" aria-hidden="true"><span></span></div>
+                    <div class="floating-card floating-card-b" aria-hidden="true"><span></span></div>
+                    <div class="floating-card floating-card-c" aria-hidden="true"><span></span></div>
+                    <div class="floating-card floating-card-d" aria-hidden="true"><span></span></div>
+                    <div class="hero-copy">
+                        <h1>Find your next<br><span>story worth reading</span></h1>
+                        <div class="search-wrap">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l5 5"></path></svg>
+                            <input type="text" id="searchTitle" placeholder="Search for stories"
+                                onkeyup="filterPublicPosts()" aria-label="Search public posts">
+                            <button type="button" class="search-tone" aria-label="Search">
+                                <i></i><i></i><i></i>
+                            </button>
+                        </div>
+                        <button class="hero-action guest-only" type="button" onclick="showSection('signup')">Join MyBlogger</button>
+                        <button class="hero-action auth-only" type="button" onclick="showCreatePostModal()" style="display:none;">Write a post</button>
+                        <button class="down-button" type="button" aria-label="View public posts" onclick="document.getElementById('discover-feed').scrollIntoView({behavior:'smooth'})">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8l7 7 7-7"></path></svg>
+                        </button>
                     </div>
                 </div>
+                <div class="discover-feed" id="discover-feed">
+                    <div class="feed-heading">
+                        <h2>Discover what others are sharing</h2>
+                    </div>
                 <div id="publicPostsContainer" class="posts-grid"></div>
+                </div>
             </div>
         </section>
 

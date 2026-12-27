@@ -195,6 +195,11 @@ function updateUIForGuestUser() {
     document.querySelectorAll('.guest-only').forEach(el => el.style.display = '');
 }
 
+function toggleMenu() {
+    const menu = document.getElementById('navMenu');
+    if (menu) menu.classList.toggle('open');
+}
+
 // Section Navigation
 function showSection(section) {
     currentSection = section;
@@ -234,8 +239,10 @@ async function loadPublicPosts() {
 }
 
 async function filterPublicPosts() {
-    const title = document.getElementById('searchTitle').value;
-    const author = document.getElementById('searchAuthor').value;
+    const titleInput = document.getElementById('searchTitle');
+    const authorInput = document.getElementById('searchAuthor');
+    const title = titleInput ? titleInput.value : '';
+    const author = authorInput ? authorInput.value : '';
 
     let url = `${API_BASE}/public?`;
     if (title) url += `title=${encodeURIComponent(title)}&`;
