@@ -1,17 +1,17 @@
 const mongoose = require('mongoose');
 const { Joi, joiObjectId } = require('../startup/validation'); // returns a class
 
-const Comment =
-    mongoose.model('Comment',
-        new mongoose.Schema({
-            content: { type: String, required: true, minlength: 3, maxlength: 50 },
-            user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-            post: { type: mongoose.Schema.Types.ObjectId, ref: 'Post' },
-            createdAt: { type: Date, default: Date.now },
-            updatedAt: { type: Date, default: Date.now }
-        }
-        )
-    );
+const commentSchema = new mongoose.Schema({
+    content: { type: String, required: true, minlength: 3, maxlength: 50 },
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    post: { type: mongoose.Schema.Types.ObjectId, ref: 'Post' },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now }
+});
+
+commentSchema.index({ post: 1, createdAt: -1, _id: -1 });
+
+const Comment = mongoose.model('Comment', commentSchema);
 
 function validateComment(comment) {
     const schema = Joi.object({

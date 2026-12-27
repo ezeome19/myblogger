@@ -371,6 +371,21 @@ button { cursor: pointer; }
     color: #777;
 }
 
+.feed-status {
+    min-height: 24px;
+    margin: 24px 0 8px;
+    color: var(--muted);
+    text-align: center;
+}
+
+.load-more-button {
+    display: block;
+    min-width: 180px;
+    margin: 8px auto 0;
+}
+
+.load-more-button[hidden] { display: none; }
+
 /* Authentication and application panels */
 .auth-container {
     min-height: 100vh;
@@ -463,6 +478,7 @@ button { cursor: pointer; }
 .comments-section h3 { margin: 0 0 14px; }
 .comment-form textarea { width: 100%; min-height: 90px; margin-bottom: 8px; }
 .comment-item { margin: 10px 0; padding: 14px; border-radius: 10px; background: #f5f5f2; }
+.comment-empty { padding: 2rem; color: #777; text-align: center; }
 .comment-author { font-size: 13px; font-weight: 800; }
 .comment-actions { display: flex; gap: 6px; margin-top: 10px; }
 

@@ -115,7 +115,10 @@
                     <div class="feed-heading">
                         <h2>Discover what others are sharing</h2>
                     </div>
-                <div id="publicPostsContainer" class="posts-grid"></div>
+                    <div id="publicPostsContainer" class="posts-grid"></div>
+                    <p id="publicFeedStatus" class="feed-status" role="status" aria-live="polite"></p>
+                    <button id="loadMorePosts" class="btn load-more-button" type="button" hidden
+                        onclick="loadMorePublicPosts()">Load more posts</button>
                 </div>
             </div>
         </section>

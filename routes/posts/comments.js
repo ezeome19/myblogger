@@ -1,28 +1,57 @@
 const express = require('express');
 const winston = require('winston');
-const mongoose = require('mongoose');
 const _ = require('lodash');
 const auth = require('../../middleware/auth');
 const validator = require('../../middleware/validate');
 const { Comment, validate } = require('../../models/comment');
 const { Post } = require('../../models/post');
 const { withTransaction } = require('../../startup/transaction');
+const { parseCursor, createCursor, cursorFilter } = require('../../utils/cursor');
 
 const router = express.Router();
+const DEFAULT_PAGE_SIZE = 12;
+const MAX_PAGE_SIZE = 30;
 
-// CRUD
 router.get('/', async (req, res) => {
-    // Find all comments and populate the post field to check category
-    const comments = await Comment.find()
+    const postId = req.query.post;
+    const limit = req.query.limit === undefined ? DEFAULT_PAGE_SIZE : Number(req.query.limit);
+
+    if (typeof postId !== 'string' || !/^[a-f\d]{24}$/i.test(postId)) {
+        return res.status(400).send('A valid post id is required');
+    }
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
+        return res.status(400).send(`Limit must be an integer between 1 and ${MAX_PAGE_SIZE}`);
+    }
+
+    const cursor = req.query.cursor === undefined ? null : parseCursor(req.query.cursor);
+    if (req.query.cursor !== undefined && !cursor) {
+        return res.status(400).send('Invalid pagination cursor');
+    }
+
+    const post = await Post.findOne({ _id: postId, category: 'public' }).select('_id').lean();
+    if (!post) {
+        return res.status(404).send('This resource not found');
+    }
+
+    const query = { post: postId };
+    if (cursor) Object.assign(query, cursorFilter(cursor));
+
+    const results = await Comment.find(query)
         .populate('post', 'category')
-        .sort({ createdAt: -1 });
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(limit + 1);
+    const hasMore = results.length > limit;
+    const comments = results.slice(0, limit);
+    const lastComment = comments[comments.length - 1];
+    const nextCursor = hasMore && lastComment ? createCursor(lastComment) : null;
 
-    // Filter to only include comments on public posts
-    const publicComments = comments.filter(comment =>
-        comment.post && comment.post.category === 'public'
-    );
-
-    res.send(publicComments);
+    res.json({
+        success: true,
+        count: comments.length,
+        comments,
+        hasMore,
+        nextCursor
+    });
 });
 
 router.post('/', [auth, validator(validate)], async (req, res) => {

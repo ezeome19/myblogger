@@ -6,6 +6,23 @@ let currentUser = null;
 let authToken = sessionStorage.getItem('authToken');
 let currentSection = 'public';
 let _heartbeatInterval = null; // tracks the session-check timer
+const PUBLIC_PAGE_SIZE = 12;
+const COMMENT_PAGE_SIZE = 12;
+let publicCursor = null;
+let publicHasMore = false;
+let publicLoading = false;
+let publicRequestId = 0;
+let publicSearchTimeout = null;
+let publicLoadObserver = null;
+let publicRetryRequired = false;
+let activeCommentPostId = null;
+let commentCursor = null;
+let commentHasMore = false;
+let commentsLoading = false;
+let commentRequestId = 0;
+let loadedComments = [];
+let commentLoadObserver = null;
+let commentRetryRequired = false;
 
 // --- Session Heartbeat ---
 // Polls the server every 30 s while the user is logged in.
@@ -54,10 +71,18 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('resetToken').value = resetToken;
     } else if (authToken) {
         validateToken();
-    } else {
-        showSection('public');
     }
-    loadPublicPosts();
+    showSection('public');
+
+    const loadMoreButton = document.getElementById('loadMorePosts');
+    if (loadMoreButton && 'IntersectionObserver' in window) {
+        publicLoadObserver = new IntersectionObserver(entries => {
+            if (entries.some(entry => entry.isIntersecting)) {
+                loadMorePublicPosts();
+            }
+        }, { rootMargin: '250px' });
+        publicLoadObserver.observe(loadMoreButton);
+    }
 });
 
 // No cross-tab session sync needed — each tab uses sessionStorage (tab-isolated).
@@ -229,38 +254,97 @@ function showSection(section) {
 
 // Public Posts Functions
 async function loadPublicPosts() {
+    await fetchPublicPosts(false);
+}
+
+async function loadMorePublicPosts() {
+    await fetchPublicPosts(true);
+}
+
+async function fetchPublicPosts(append) {
+    if (append && (publicLoading || !publicHasMore || !publicCursor)) return;
+
+    const requestId = append ? publicRequestId : ++publicRequestId;
+    const container = document.getElementById('publicPostsContainer');
+    const status = document.getElementById('publicFeedStatus');
+
+    if (!append) {
+        publicCursor = null;
+        publicHasMore = false;
+        publicRetryRequired = false;
+        container.replaceChildren();
+        status.textContent = 'Loading posts...';
+    } else {
+        publicRetryRequired = false;
+    }
+
+    publicLoading = true;
+    updatePublicPaginationControls();
+
+    const params = new URLSearchParams({ limit: String(PUBLIC_PAGE_SIZE) });
+    const titleInput = document.getElementById('searchTitle');
+    const authorInput = document.getElementById('searchAuthor');
+    const title = titleInput ? titleInput.value.trim() : '';
+    const author = authorInput ? authorInput.value.trim() : '';
+    if (title) params.set('title', title);
+    if (author) params.set('author', author);
+    if (append) params.set('cursor', publicCursor);
+
     try {
-        const response = await fetch(`${API_BASE}/public`);
+        const response = await fetch(`${API_BASE}/public?${params.toString()}`);
+        if (!response.ok) {
+            throw new Error(`Public posts request failed with status ${response.status}`);
+        }
         const data = await response.json();
-        displayPublicPosts(data.posts || []);
+        if (!Array.isArray(data.posts) || typeof data.hasMore !== 'boolean' ||
+            (data.hasMore && typeof data.nextCursor !== 'string')) {
+            throw new Error('Unexpected response from the public posts endpoint');
+        }
+        if (requestId !== publicRequestId) return;
+
+        displayPublicPosts(data.posts, append);
+        publicCursor = data.nextCursor || null;
+        publicHasMore = data.hasMore && Boolean(publicCursor);
+        publicRetryRequired = false;
+        status.textContent = '';
     } catch (error) {
-        showToast('Error loading public posts', 'error');
+        if (requestId === publicRequestId) {
+            console.error('Error loading public posts:', error);
+            if (append) publicRetryRequired = true;
+            status.textContent = 'Could not load posts. Please try again.';
+            showToast('Error loading public posts', 'error');
+        }
+    } finally {
+        if (requestId === publicRequestId) {
+            publicLoading = false;
+            updatePublicPaginationControls();
+        }
     }
 }
 
 async function filterPublicPosts() {
-    const titleInput = document.getElementById('searchTitle');
-    const authorInput = document.getElementById('searchAuthor');
-    const title = titleInput ? titleInput.value : '';
-    const author = authorInput ? authorInput.value : '';
+    clearTimeout(publicSearchTimeout);
+    publicSearchTimeout = setTimeout(() => fetchPublicPosts(false), 250);
+}
 
-    let url = `${API_BASE}/public?`;
-    if (title) url += `title=${encodeURIComponent(title)}&`;
-    if (author) url += `author=${encodeURIComponent(author)}`;
+function updatePublicPaginationControls() {
+    const button = document.getElementById('loadMorePosts');
+    if (!button) return;
 
-    try {
-        const response = await fetch(url);
-        const data = await response.json();
-        displayPublicPosts(data.posts || []);
-    } catch (error) {
-        showToast('Error filtering posts', 'error');
+    button.hidden = !publicHasMore;
+    button.disabled = publicLoading;
+    button.textContent = publicLoading ? 'Loading posts...' : 'Load more posts';
+
+    if (publicLoadObserver && publicHasMore && !publicLoading && !publicRetryRequired) {
+        publicLoadObserver.unobserve(button);
+        publicLoadObserver.observe(button);
     }
 }
 
-function displayPublicPosts(posts) {
+function displayPublicPosts(posts, append = false) {
     const container = document.getElementById('publicPostsContainer');
 
-    if (posts.length === 0) {
+    if (posts.length === 0 && !append) {
         container.innerHTML = `
             <div class="empty-state">
                 <h3>No Public Posts Found</h3>
@@ -270,7 +354,7 @@ function displayPublicPosts(posts) {
         return;
     }
 
-    container.innerHTML = posts.map(post => `
+    const markup = posts.map(post => `
         <div class="post-card" onclick="viewPost('${post._id}', true)">
             <div class="post-header">
                 <div>
@@ -285,6 +369,12 @@ function displayPublicPosts(posts) {
             <p class="post-content">${escapeHtml(post.content)}</p>
         </div>
     `).join('');
+
+    if (append) {
+        container.insertAdjacentHTML('beforeend', markup);
+    } else {
+        container.innerHTML = markup;
+    }
 }
 
 // My Posts Functions
@@ -448,33 +538,71 @@ async function deletePost(postId) {
 
 // View Post with Comments
 async function viewPost(postId, isPublic) {
-    try {
-        // Load post details
-        const postUrl = isPublic ? `${API_BASE}/public` : `${API_BASE}/posts`;
-        const headers = isPublic ? {} : { 'x-auth-token': authToken };
+    const requestId = ++commentRequestId;
+    activeCommentPostId = null;
+    commentCursor = null;
+    commentHasMore = false;
+    commentsLoading = false;
+    loadedComments = [];
+    commentRetryRequired = false;
+    if (commentLoadObserver) commentLoadObserver.disconnect();
 
-        const postResponse = await fetch(postUrl, { headers });
-        const postsData = await postResponse.json();
-        const posts = isPublic ? postsData.posts : postsData;
-        const post = posts.find(p => p._id === postId);
+    try {
+        let post;
+        if (isPublic) {
+            const postResponse = await fetch(`${API_BASE}/public/${postId}`);
+            if (postResponse.status === 404) {
+                showToast('Post not found', 'error');
+                return;
+            }
+            if (!postResponse.ok) {
+                throw new Error(`Post request failed with status ${postResponse.status}`);
+            }
+            post = await postResponse.json();
+        } else {
+            const postResponse = await fetch(`${API_BASE}/posts`, {
+                headers: { 'x-auth-token': authToken }
+            });
+            if (!postResponse.ok) {
+                throw new Error(`Post request failed with status ${postResponse.status}`);
+            }
+            const posts = await postResponse.json();
+            post = posts.find(item => item._id === postId);
+        }
 
         if (!post) {
             showToast('Post not found', 'error');
             return;
         }
 
-        // Load comments
-        const commentsResponse = await fetch(`${API_BASE}/comments`);
-        const allComments = await commentsResponse.json();
-        const postComments = allComments.filter(c => c.post && c.post._id === postId);
+        const params = new URLSearchParams({
+            post: postId,
+            limit: String(COMMENT_PAGE_SIZE)
+        });
+        const commentsResponse = await fetch(`${API_BASE}/comments?${params.toString()}`);
+        if (!commentsResponse.ok) {
+            throw new Error(`Comments request failed with status ${commentsResponse.status}`);
+        }
+        const commentsData = await commentsResponse.json();
+        if (!Array.isArray(commentsData.comments) || typeof commentsData.hasMore !== 'boolean' ||
+            (commentsData.hasMore && typeof commentsData.nextCursor !== 'string')) {
+            throw new Error('Unexpected response from the comments endpoint');
+        }
+        if (requestId !== commentRequestId) return;
 
-        displayPostWithComments(post, postComments);
+        activeCommentPostId = postId;
+        commentCursor = commentsData.nextCursor || null;
+        commentHasMore = commentsData.hasMore && Boolean(commentCursor);
+        loadedComments = commentsData.comments;
+        displayPostWithComments(post, loadedComments, commentHasMore);
     } catch (error) {
+        if (requestId !== commentRequestId) return;
+        console.error('Error loading post:', error);
         showToast('Error loading post', 'error');
     }
 }
 
-function displayPostWithComments(post, comments) {
+function displayPostWithComments(post, comments, hasMore) {
     const content = `
         <div class="post-detail">
             <div class="post-header">
@@ -490,7 +618,7 @@ function displayPostWithComments(post, comments) {
             </div>
             
             <div class="comments-section">
-                <h3>💬 Comments (${comments.length})</h3>
+                <h3 id="commentsHeading">💬 Comments (${comments.length}${hasMore ? '+' : ''})</h3>
                 
                 ${authToken && post.category === 'public' ? `
                     <div class="comment-form">
@@ -500,29 +628,121 @@ function displayPostWithComments(post, comments) {
                 ` : ''}
                 
                 <div id="commentsContainer">
-                    ${comments.length === 0 ? '<p style="color: var(--gray-500); text-align: center; padding: 2rem;">No comments yet. Be the first to comment!</p>' : ''}
-                    ${comments.map(comment => `
-                        <div class="comment-item" id="comment-${comment._id}">
-                            <div class="comment-author">👤 User</div>
-                            <div class="comment-content">${escapeHtml(comment.content)}</div>
-                            ${authToken && currentUser && comment.user === currentUser._id ? `
-                                <div class="comment-actions">
-                                    <button class="btn btn-secondary" onclick="editComment('${comment._id}', '${post._id}')">Edit</button>
-                                    <button class="btn btn-danger" onclick="deleteComment('${comment._id}', '${post._id}')">Delete</button>
-                                </div>
-                            ` : ''}
-                        </div>
-                    `).join('')}
+                    ${comments.length === 0
+                        ? '<p class="comment-empty">No comments yet. Be the first to comment!</p>'
+                        : comments.map(comment => renderComment(comment, post._id)).join('')}
                 </div>
+                <p id="commentsFeedStatus" class="feed-status" role="status" aria-live="polite"></p>
+                <button id="loadMoreComments" class="btn load-more-button" type="button"
+                    ${hasMore ? '' : 'hidden'} onclick="loadMoreComments()">Load more comments</button>
             </div>
         </div>
     `;
 
     document.getElementById('viewPostContent').innerHTML = content;
     document.getElementById('viewPostModal').style.display = 'block';
+
+    const button = document.getElementById('loadMoreComments');
+    const modalContent = document.querySelector('#viewPostModal .modal-content');
+    if (button && modalContent && 'IntersectionObserver' in window && hasMore) {
+        commentLoadObserver = new IntersectionObserver(entries => {
+            if (entries.some(entry => entry.isIntersecting)) {
+                loadMoreComments();
+            }
+        }, { root: modalContent, rootMargin: '120px' });
+        commentLoadObserver.observe(button);
+    }
+}
+
+function renderComment(comment, postId) {
+    return `
+        <div class="comment-item" id="comment-${comment._id}">
+            <div class="comment-author">👤 User</div>
+            <div class="comment-content">${escapeHtml(comment.content)}</div>
+            ${authToken && currentUser && comment.user === currentUser._id ? `
+                <div class="comment-actions">
+                    <button class="btn btn-secondary" onclick="editComment('${comment._id}', '${postId}')">Edit</button>
+                    <button class="btn btn-danger" onclick="deleteComment('${comment._id}', '${postId}')">Delete</button>
+                </div>
+            ` : ''}
+        </div>
+    `;
+}
+
+async function loadMoreComments() {
+    if (commentsLoading || !commentHasMore || !commentCursor || !activeCommentPostId) return;
+
+    const postId = activeCommentPostId;
+    const requestId = commentRequestId;
+    const params = new URLSearchParams({
+        post: postId,
+        limit: String(COMMENT_PAGE_SIZE),
+        cursor: commentCursor
+    });
+
+    commentsLoading = true;
+    commentRetryRequired = false;
+    updateCommentPaginationControls();
+    document.getElementById('commentsFeedStatus').textContent = 'Loading comments...';
+
+    try {
+        const response = await fetch(`${API_BASE}/comments?${params.toString()}`);
+        if (!response.ok) {
+            throw new Error(`Comments request failed with status ${response.status}`);
+        }
+        const data = await response.json();
+        if (!Array.isArray(data.comments) || typeof data.hasMore !== 'boolean' ||
+            (data.hasMore && typeof data.nextCursor !== 'string')) {
+            throw new Error('Unexpected response from the comments endpoint');
+        }
+        if (requestId !== commentRequestId || postId !== activeCommentPostId) return;
+
+        const container = document.getElementById('commentsContainer');
+        if (loadedComments.length === 0) container.replaceChildren();
+        container.insertAdjacentHTML('beforeend', data.comments.map(comment => renderComment(comment, postId)).join(''));
+        loadedComments = loadedComments.concat(data.comments);
+        commentCursor = data.nextCursor || null;
+        commentHasMore = data.hasMore && Boolean(commentCursor);
+        commentRetryRequired = false;
+        document.getElementById('commentsHeading').textContent =
+            `💬 Comments (${loadedComments.length}${commentHasMore ? '+' : ''})`;
+        document.getElementById('commentsFeedStatus').textContent = '';
+    } catch (error) {
+        if (requestId === commentRequestId && postId === activeCommentPostId) {
+            console.error('Error loading more comments:', error);
+            commentRetryRequired = true;
+            document.getElementById('commentsFeedStatus').textContent = 'Could not load comments. Please try again.';
+            showToast('Error loading comments', 'error');
+        }
+    } finally {
+        if (requestId === commentRequestId && postId === activeCommentPostId) {
+            commentsLoading = false;
+            updateCommentPaginationControls();
+        }
+    }
+}
+
+function updateCommentPaginationControls() {
+    const button = document.getElementById('loadMoreComments');
+    if (!button) return;
+
+    button.hidden = !commentHasMore;
+    button.disabled = commentsLoading;
+    button.textContent = commentsLoading ? 'Loading comments...' : 'Load more comments';
+
+    if (commentLoadObserver && commentHasMore && !commentsLoading && !commentRetryRequired) {
+        commentLoadObserver.unobserve(button);
+        commentLoadObserver.observe(button);
+    }
 }
 
 function closeViewPostModal() {
+    commentRequestId++;
+    activeCommentPostId = null;
+    if (commentLoadObserver) {
+        commentLoadObserver.disconnect();
+        commentLoadObserver = null;
+    }
     document.getElementById('viewPostModal').style.display = 'none';
 }
 

@@ -12,6 +12,8 @@ const postSchema = new mongoose.Schema({
     updatedAt: { type: Date, default: Date.now }
 });
 
+postSchema.index({ category: 1, createdAt: -1, _id: -1 });
+
 const Post = mongoose.model('Post', postSchema);
 
 function validatePost(post) {

@@ -2,11 +2,11 @@ const rateLimit = require('express-rate-limit');
 
 /**
  * Rate limiter for the login endpoint.
- * Allows 10 attempts per IP per 15-minute window.
+ * Allows 5 attempts per IP per 15-minute window.
  */
 const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 10,
+    max: 5,
     standardHeaders: true,   // Return rate limit info in RateLimit-* headers
     legacyHeaders: false,
     message: {
