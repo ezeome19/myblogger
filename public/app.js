@@ -622,7 +622,7 @@ function displayPostWithComments(post, comments, hasMore) {
                 
                 ${authToken && post.category === 'public' ? `
                     <div class="comment-form">
-                        <textarea id="newCommentContent" placeholder="Write a comment..."></textarea>
+                        <textarea id="newCommentContent" maxlength="150" placeholder="Write a comment..."></textarea>
                         <button class="btn btn-primary" onclick="addComment('${post._id}')">Post Comment</button>
                     </div>
                 ` : ''}
