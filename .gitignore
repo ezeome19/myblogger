@@ -6,4 +6,7 @@ scripts/
 logfile.log
 /docs
 /coverage
+!spec/
+spec/*
+!spec/comments-schema.spec.js
 
