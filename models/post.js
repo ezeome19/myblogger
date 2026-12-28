@@ -7,7 +7,6 @@ const postSchema = new mongoose.Schema({
     category: { type: String, enum: ['private', 'public'], default: 'private' },
     author: { type: String, required: true, minLength: 3, maxLength: 50 },
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    comments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Comment' }],
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now }
 });

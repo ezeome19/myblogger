@@ -26,8 +26,7 @@ router.post('/', [auth, validator(validate)], async (req, res) => {
         content: req.body.content,
         category: req.body.category, // Default to private if not specified
         author: req.body.author,
-        user: req.user._id,
-        comments: []
+        user: req.user._id
     });
 
     // Save the post to database

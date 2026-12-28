@@ -188,16 +188,6 @@ router.delete('/:id', [auth, admin], async (req, res) => {
 
     // Now perform the actual deletion in a transaction
     await withTransaction(async (session) => {
-        // Find all comments by this user
-        const userComments = await Comment.find({ user: user._id }).session(session);
-        const commentIds = userComments.map(c => c._id);
-
-        // Remove comment references from all posts
-        await Post.updateMany(
-            { comments: { $in: commentIds } },
-            { $pull: { comments: { $in: commentIds } } },
-            { session }
-        );
         // Delete all comments by this user
         await Comment.deleteMany({ user: user._id }).session(session);
         // Delete all posts by this user

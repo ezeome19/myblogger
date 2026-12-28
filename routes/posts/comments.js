@@ -5,7 +5,6 @@ const auth = require('../../middleware/auth');
 const validator = require('../../middleware/validate');
 const { Comment, validate } = require('../../models/comment');
 const { Post } = require('../../models/post');
-const { withTransaction } = require('../../startup/transaction');
 const { parseCursor, createCursor, cursorFilter } = require('../../utils/cursor');
 
 const router = express.Router();
@@ -55,7 +54,6 @@ router.get('/', async (req, res) => {
 });
 
 router.post('/', [auth, validator(validate)], async (req, res) => {
-    // Validation: Find the post and verify it's public BEFORE starting transaction
     const post = await Post.findById(req.body.post);
     if (!post) {
         return res.status(404).send('This resource not found');
@@ -65,28 +63,14 @@ router.post('/', [auth, validator(validate)], async (req, res) => {
         return res.status(403).send('Forbidden');
     }
 
-    // Now perform the actual creation in a transaction
-    const newComment = await withTransaction(async (session) => {
-        // Create the comment
-        const comment = new Comment({
-            content: req.body.content,
-            user: req.user._id,
-            post: req.body.post
-        });
-
-        await comment.save({ session });
-
-        // Update the post's comments array
-        await Post.findByIdAndUpdate(
-            req.body.post,
-            { $push: { comments: comment._id } },
-            { session }
-        );
-
-        return comment;
+    const comment = new Comment({
+        content: req.body.content,
+        user: req.user._id,
+        post: req.body.post
     });
 
-    res.send(newComment);
+    await comment.save();
+    res.send(comment);
 });
 
 router.put('/:id', [auth, validator(validate)], async (req, res) => {
@@ -118,18 +102,7 @@ router.delete('/:id', auth, async (req, res) => {
         return res.status(403).send('Forbidden');
     }
 
-    // Now perform the actual deletion in a transaction
-    await withTransaction(async (session) => {
-        // Remove comment reference from the post
-        await Post.findByIdAndUpdate(
-            comment.post,
-            { $pull: { comments: comment._id } },
-            { session }
-        );
-
-        // Delete the comment
-        await Comment.findByIdAndDelete(req.params.id).session(session);
-    });
+    await Comment.findByIdAndDelete(req.params.id);
 
     res.send(_.pick(comment, ['_id', 'content', 'user']));
 });
