@@ -4,6 +4,7 @@ const app = express();
 const mongoUri = process.env.MONGO_URI || 'mongodb://localhost/myblogger';
 require('./startup/logging')(mongoUri);
 require('./startup/db')(mongoUri);
+require('./startup/cors')(app);
 require('./startup/routes')(app);
 require('./startup/config')();
 require('./startup/validation');
